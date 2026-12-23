@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đức Văn - AI HR Ops Center 3D</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",Arial,sans-serif;background:linear-gradient(#eef5ff,#b9cfec);color:#0f172a}
+#canvas-container{position:fixed;inset:0;touch-action:none;cursor:grab}
+.panel{position:fixed;background:#fffffff0;border-radius:14px;box-shadow:0 8px 28px #1e3a8a26;z-index:20}
+header{top:10px;left:10px;right:10px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+header b{color:#1e3a8a;margin-right:auto;font-size:14px}
+button{border:0;border-radius:8px;padding:6px 10px;background:#e8eef8;color:#1e3a8a;font-family:inherit;font-weight:600;font-size:12px;cursor:pointer;margin:1px 0}
+button:hover,button.on,#list button.on{background:#2563eb;color:#fff}
+#list{left:10px;top:70px;bottom:10px;width:220px;overflow:auto;padding:6px}
+#list button{display:block;width:100%;text-align:left}
+#info{right:10px;bottom:10px;width:300px;max-height:55%;overflow:auto;padding:12px;font-size:12.5px;line-height:1.5}
+h3{margin:0 0 6px;color:#1e3a8a;font-size:14px}
+#log{border-top:1px solid #e2e8f0;margin-top:8px;color:#475569}
+#labels-layer{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:5}
+.label-3d{position:absolute;transform:translate(-50%,-100%);white-space:nowrap}
+.label-room-tag{background:#fffffff2;color:#1e3a8a;border:1px solid #2563eb55;border-radius:7px;padding:2px 7px;font-size:9.5px;font-weight:700}
+.label-room-wide{border-color:#0d9488}
+.label-staff-tag{background:#0f172ad9;color:#fff;border-radius:99px;padding:1px 6px;font-size:9px}
+body.clean .side{display:none}
+@media(max-width:760px){#list{display:none}#info{left:10px;width:auto;max-height:30%}header b{width:100%}}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<div id="canvas-container"></div>
+<div id="labels-layer"></div>
+<header class="panel">
+<b>ĐỨC VĂN - AI HR OPS CENTER (<span id="hudStaffCount">0</span> nhân sự)</b>
+<button onclick="view('all')">Toàn cảnh</button>
+<button onclick="view('lobby')">Sảnh chính</button>
+<button onclick="view('front')">Khu tiện ích</button>
+<button onclick="view('top')">Trên xuống</button>
+<button onclick="spin=!spin;this.classList.toggle('on')">Xoay 360°</button>
+<button onclick="const l=document.getElementById('labels-layer');l.hidden=!l.hidden">Nhãn</button>
+<button onclick="document.body.classList.toggle('clean')">Ẩn/hiện bảng</button>
+<button onclick="view('meet')">Phòng họp lớn</button>
+<button onclick="runFlow()">▶ Chạy quy trình</button>
+</header>
+<nav id="list" class="panel side"></nav>
+<section id="info" class="panel side"><div id="detail"></div><div id="log"></div></section>
+<script>
+const rid = n => 'r' + String(n).padStart(2, '0');
+const ROOMS_18_DATA = [
+['Sảnh Chính & Tiếp Tân',4,'#0D9488',-9.2,11.4,11.2,5.8,[2,4,15,17],'Check-in QR, cấp thẻ ra vào và đưa khách tới đúng phòng.'],
+['Tuyển Dụng',3,'#2563EB',0,11.4,6.4,5.6,[1,3,4,9],'Đăng tin, tiếp nhận và quản lý hồ sơ ứng viên.'],
+['Sàng Lọc CV',2,'#1E3A8A',7.2,11.4,6.4,5.6,[2,4,16],'Chấm điểm hồ sơ theo kỹ năng và bài tình huống.'],
+['Phỏng Vấn',3,'#0284C7',-13,4.2,6.2,5.2,[1,2,9,11],'Xếp lịch phỏng vấn và tổng hợp đánh giá.'],
+['Hội Trường Đào Tạo',6,'#4F46E5',-4.3,4.2,10.4,5.4,[11,12,13,16],'Mở lớp, theo dõi tín chỉ và cấp chứng chỉ.'],
+['Họp Chiến Lược',5,'#1D4ED8',6.3,4.2,10,5.4,[11,16,17,18],'Họp, ra quyết định và giao việc có thời hạn.'],
+['Chấm Công & Ca',2,'#F97316',14.8,4.2,6.2,5.2,[8,9,14],'Theo dõi ca làm, giờ tăng ca và quỹ phép.'],
+['Pháp Chế Lao Động',2,'#DC2626',-11.8,-3.2,6.2,5.2,[7,9,10,17],'Rà soát hợp đồng và tuân thủ luật lao động.'],
+['Lương Thưởng C&B',3,'#059669',-4.8,-3.2,6.4,5.2,[2,4,7,8,10,11],'Đối soát công, KPI, phụ cấp và chốt bảng lương.'],
+['Phúc Lợi & Bảo Hiểm',2,'#10B981',2.2,-3.2,6.4,5.2,[8,9,13,14],'Quản lý bảo hiểm và gói chăm sóc nhân viên.'],
+['KPI & OKR',2,'#7C3AED',9.2,-3.2,6.4,5.2,[4,5,6,9,12],'Đặt mục tiêu, theo dõi tiến độ và đánh giá.'],
+['Phát Triển Nghề Nghiệp',2,'#6366F1',-12,-10.4,6.2,5.2,[5,11,16],'Xây lộ trình thăng tiến cho từng người.'],
+['Gắn Kết & Văn Hóa',2,'#E11D48',-5.4,-10.4,6.2,5.2,[5,10,14,18],'Khảo sát, vinh danh và tổ chức sự kiện.'],
+['Sức Khỏe & Tâm Lý',2,'#EC4899',1.2,-10.4,6.2,5.2,[7,10,13,17],'Tư vấn riêng và cảnh báo quá tải.'],
+['An Ninh & Cấp Quyền',2,'#334155',7.8,-10.4,6.2,5.2,[1,16,17],'Cấp và thu hồi quyền truy cập theo vai trò.'],
+['Dữ Liệu Nhân Sự',2,'#0891B2',14.4,-10.4,6.2,5.2,[3,5,6,12,15,17],'Phân tích biến động, năng suất và tuyển dụng.'],
+['Điều Hành CHRO',4,'#0F172A',16,-3.2,6.4,5.2,[1,6,8,14,15,16,18],'Phê duyệt ngân sách, chính sách và xử lý vướng mắc.'],
+['Không Gian Sáng Tạo',5,'#D97706',14.8,11.4,6.4,5.8,[5,6,13,17],'Workshop, giải lao và kết nối liên phòng.']
+].map(([name,staffCount,color,x,z,w,d,links,mechanism], i) => ({ id: rid(i+1), code: 'P' + rid(i+1).slice(1), name, staffCount, color, pos: [x,0,z], size: [w,d], wide: w > 8, interactsWith: links.map(rid), mechanism }));
+
+const $ = id => document.getElementById(id), byId = id => ROOMS_18_DATA.find(r => r.id === id);
+const box = $('canvas-container'), room3DMap = {}, staff3DList = [], label3DItems = [], clickableRoomMeshes = [];
+const orbit = { r: 74, theta: 0.15, phi: 0.72, x: 9, z: 3 }, goal = { ...orbit };
+let scene, camera, renderer, interactionLinesGroup, packet, spin = false, t = 1, timers = [], drag = null, from, to;
+
+function view(name) {
+  const v = { all: [74,0.15,0.72,9,3], lobby: [22,0.15,0.9,-11,14], front: [38,0,0.85,0,24], top: [86,0,0.1,9,3], meet: [28,-0.35,0.65,34,1] }[name];
+  Object.keys(orbit).forEach((k, i) => goal[k] = v[i]);
+}
+function createCanvasBanner(a, b, bg, fg) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 192;
+  const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 512, 192);
+  g.fillStyle = fg; g.textAlign = 'center';
+  g.font = 'bold 40px Arial'; g.fillText(a, 256, 88, 480);
+  g.font = '28px Arial'; g.fillText(b, 256, 142, 480);
+  return new THREE.CanvasTexture(c);
+}
+function highlightRoomAndLinks(id) {
+  Object.entries(room3DMap).forEach(([k, o]) => o.pad.material.color.setHex(k === id ? 0x93c5fd : o.baseColor));
+  interactionLinesGroup.children.forEach(l => {
+    const on = l.userData.fromId === id || l.userData.toId === id;
+    l.material.color.setHex(on ? 0xf97316 : 0x64748b);
+    l.material.opacity = on ? 0.9 : 0.08;
+  });
+}
+function selectRoom(id, fly = true) {
+  const r = byId(id);
+  highlightRoomAndLinks(id);
+  if (fly) Object.assign(goal, { r: 18, phi: 0.75, x: r.pos[0], z: r.pos[2] });
+  $('detail').innerHTML = `<h3>${r.code} · ${r.name}</h3>${r.mechanism}<p><b>Phối hợp với:</b><br>${r.interactsWith.map(i => `<button onclick="selectRoom('${i}')">${byId(i).code} ${byId(i).name}</button>`).join(' ')}</p>`;
+  document.querySelectorAll('#list button').forEach(b => b.classList.toggle('on', b.dataset.id === id));
+}
+function runFlow() {
+  const steps = [[1,'Ứng viên check-in'],[2,'Tiếp nhận hồ sơ'],[3,'Chấm điểm CV'],[4,'Phỏng vấn'],[9,'Chốt lương và phụ cấp'],[15,'Cấp thẻ, tài khoản'],[5,'Đào tạo hội nhập'],[17,'CHRO phê duyệt']];
+  timers.forEach(clearTimeout); $('log').innerHTML = ''; view('all');
+  timers = steps.map(([n, msg], i) => setTimeout(() => {
+    const prev = byId(rid(steps[i ? i-1 : 0][0])), r = byId(rid(n));
+    from.set(prev.pos[0], 3, prev.pos[2]); to.set(r.pos[0], 3, r.pos[2]); t = 0; packet.visible = true;
+    selectRoom(r.id, false);
+    $('log').insertAdjacentHTML('afterbegin', `<div>${i+1}. ${r.code}: ${msg}</div>`);
+  }, i * 1900));
+}
+function init() {
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 300);
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  box.appendChild(renderer.domElement);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.85));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.65);
+  sun.position.set(18, 34, 22); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52 });
+  scene.add(sun);
+  ground();
+  ROOMS_18_DATA.forEach(buildRoom3D);
+  buildCampusFacilities3D();
+  interactionLinesGroup = new THREE.Group(); scene.add(interactionLinesGroup);
+  drawInterRoomNetworkLines();
+  populateDetailed3DStaff();
+  from = new THREE.Vector3(); to = new THREE.Vector3();
+  packet = new THREE.Mesh(new THREE.OctahedronGeometry(0.5), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  packet.visible = false; scene.add(packet);
+}
+function animate3D() {
+  requestAnimationFrame(animate3D);
+  const now = performance.now() * 0.003;
+  if (spin) goal.theta += 0.004;
+  for (const k in orbit) orbit[k] += (goal[k] - orbit[k]) * 0.08;
+  const r = orbit.r * Math.max(1, 1.2 / camera.aspect), s = r * Math.sin(orbit.phi);
+  camera.position.set(orbit.x + s * Math.sin(orbit.theta), r * Math.cos(orbit.phi), orbit.z + s * Math.cos(orbit.theta));
+  camera.lookAt(orbit.x, 0, orbit.z);
+  staff3DList.forEach(p => {
+    p.group.position.y = Math.abs(Math.sin(now + p.phase)) * 0.04;
+    p.leftArm.rotation.x = -0.25 + Math.sin(now * 1.4 + p.phase) * 0.18;
+    p.rightArm.rotation.x = -0.25 - Math.sin(now * 1.4 + p.phase) * 0.18;
+  });
+  if (packet.visible) {
+    t = Math.min(1, t + 0.018);
+    packet.position.lerpVectors(from, to, t);
+    packet.position.y += Math.sin(t * Math.PI) * 3;
+    packet.rotation.y += 0.08;
+  }
+  renderer.render(scene, camera);
+  label3DItems.forEach(it => {
+    const v = it.followObj ? it.followObj.position.clone().setY(it.offsetY) : it.pos.clone();
+    v.project(camera);
+    it.el.style.display = v.z > 1 || (it.kind === 'staff' && orbit.r > 30) ? 'none' : '';
+    it.el.style.left = (v.x + 1) * innerWidth / 2 + 'px';
+    it.el.style.top = (1 - v.y) * innerHeight / 2 + 'px';
+  });
+}
+box.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }; box.setPointerCapture(e.pointerId); };
+box.onpointermove = e => {
+  if (!drag) return;
+  goal.theta -= (e.clientX - drag.x) * 0.006;
+  goal.phi = Math.max(0.1, Math.min(1.3, goal.phi - (e.clientY - drag.y) * 0.006));
+  drag.x = e.clientX; drag.y = e.clientY;
+};
+box.onpointerup = e => {
+  if (drag && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+    const hit = ray.intersectObjects(clickableRoomMeshes)[0];
+    if (hit) selectRoom(hit.object.userData.roomId);
+  }
+  drag = null;
+};
+box.onwheel = e => { goal.r = Math.max(12, Math.min(110, goal.r + e.deltaY * 0.03)); };
+onresize = () => { if (!camera) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); };
+onload = () => {
+  if (!window.THREE) { document.body.innerHTML = '<p style="padding:20px">Không tải được Three.js. Hãy kiểm tra mạng rồi mở lại.</p>'; return; }
+  $('list').innerHTML = ROOMS_18_DATA.map(r => `<button data-id="${r.id}" onclick="selectRoom('${r.id}')">${r.code} · ${r.name}</button>`).join('');
+  init(); selectRoom('r01', false); animate3D();
+};
+</script>
+<script>
+const CO_BAI_XE = true; // đổi thành false để bỏ hẳn bãi xe
+
+// Giãn vị trí các phòng đang chồng lên nhau
+Object.entries({ r04: -13, r05: -4.3, r06: 6.3, r07: 14.8, r17: 16 })
+    .forEach(([id, x]) => ROOMS_18_DATA.find(r => r.id === id).pos[0] = x);
+
+const MATS = {}, walkers = [], flowDots = [];
+function M(color, extra) {
+    const k = color + JSON.stringify(extra || {});
+    return MATS[k] || (MATS[k] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.55 }, extra)));
+}
+function put(p, geo, c, x, y, z, e) {
+    const m = new THREE.Mesh(geo, M(c, e));
+    m.position.set(x, y, z);
+    m.castShadow = !(e && e.transparent);
+    m.receiveShadow = true;
+    p.add(m);
+    return m;
+}
+const B = (p, w, h, d, c, x, y, z, e) => put(p, new THREE.BoxGeometry(w, h, d), c, x, y, z, e);
+const Cy = (p, a, b, h, c, x, y, z, e) => put(p, new THREE.CylinderGeometry(a, b, h, 18), c, x, y, z, e);
+const S = (p, r, c, x, y, z, e) => put(p, new THREE.SphereGeometry(r, 16, 12), c, x, y, z, e);
+const GLASS = { transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.1 };
+
+// ---------- Nhân vật ----------
+function createDetailedPerson3D({ outfitColor, skinColor, hairColor, isAI, accentColor, female }) {
+    const group = new THREE.Group();
+    const legs = [-0.1, 0.1].map(x => {
+        const leg = new THREE.Group();
+        leg.position.set(x, 0.5, 0);
+        Cy(leg, 0.075, 0.06, 0.42, female ? skinColor : 0x1f2937, 0, -0.21, 0);
+        B(leg, 0.13, 0.08, 0.22, 0x111827, 0, -0.44, 0.04);
+        group.add(leg);
+        return leg;
+    });
+    if (female) Cy(group, 0.17, 0.25, 0.3, 0x1f2937, 0, 0.51, 0);
+    Cy(group, 0.23, 0.18, 0.5, outfitColor, 0, 0.82, 0).scale.z = 0.72;
+    B(group, 0.11, 0.24, 0.02, 0xffffff, 0, 0.93, 0.155);
+    B(group, 0.035, 0.22, 0.02, accentColor, 0, 0.9, 0.17);
+    B(group, 0.08, 0.1, 0.02, 0xffffff, 0.11, 0.82, 0.16);
+    Cy(group, 0.06, 0.06, 0.1, skinColor, 0, 1.11, 0);
+    const arms = [-1, 1].map(s => {
+        const arm = new THREE.Group();
+        arm.position.set(s * 0.26, 1.02, 0);
+        arm.rotation.z = s * 0.09;
+        S(arm, 0.075, outfitColor, 0, 0, 0);
+        Cy(arm, 0.065, 0.05, 0.4, outfitColor, 0, -0.2, 0);
+        S(arm, 0.055, skinColor, 0, -0.43, 0);
+        group.add(arm);
+        return arm;
+    });
+    S(group, 0.2, isAI ? 0xf1f5f9 : skinColor, 0, 1.32, 0);
+    if (isAI) {
+        B(group, 0.28, 0.09, 0.06, 0x38bdf8, 0, 1.33, 0.17, { emissive: 0x0284c7 });
+        Cy(group, 0.012, 0.012, 0.16, 0x64748b, 0, 1.57, 0);
+        S(group, 0.05, 0xf97316, 0, 1.67, 0, { emissive: 0xf97316 });
+        [-0.2, 0.2].forEach(x => S(group, 0.06, accentColor, x, 1.32, 0));
+    } else {
+        [-0.07, 0.07].forEach(x => S(group, 0.024, 0x111827, x, 1.34, 0.187));
+        B(group, 0.07, 0.015, 0.02, 0x9f1239, 0, 1.24, 0.19);
+        put(group, new THREE.SphereGeometry(0.215, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), hairColor, 0, 1.35, -0.015).rotation.x = -0.35;
+        if (female) Cy(group, 0.17, 0.21, 0.32, hairColor, 0, 1.2, -0.13).scale.z = 0.55;
+    }
+    return { group, leftArm: arms[0], rightArm: arms[1], legs };
+}
+
+function populateDetailed3DStaff() {
+    const names = ['An', 'Bình', 'Cường', 'Duyên', 'Đức', 'Giang', 'Hà', 'Hải', 'Hưng', 'Khánh', 'Lan', 'Linh', 'Minh', 'Nam', 'Ngọc', 'Phúc', 'Quân', 'Thảo', 'Trang', 'Vy'];
+    const outfits = [0x1e3a8a, 0x2563eb, 0x0d9488, 0x334155, 0x9f1239, 0x6d28d9];
+    const skins = [0xf1c7a3, 0xe8b896, 0xd9a47c, 0xf5d3b5];
+    let idx = 0;
+    ROOMS_18_DATA.forEach((room, ri) => {
+        const gap = Math.min(1.1, (room.size[0] - 1.4) / room.staffCount);
+        for (let i = 0; i < room.staffCount; i++, idx++) {
+            const isAI = i === 0 && ri % 2 === 0;
+            const p = createDetailedPerson3D({ outfitColor: outfits[(idx + ri) % 6], skinColor: skins[idx % 4], hairColor: [0x1c1917, 0x3b2314, 0x57301a][idx % 3], isAI, accentColor: room.color, female: idx % 2 === 1 });
+            const pos = new THREE.Vector3(room.pos[0] + (i - (room.staffCount - 1) / 2) * gap, 0, room.pos[2] + room.size[1] * 0.24 + (i % 2) * 0.35);
+            p.group.position.copy(pos);
+            p.group.rotation.y = Math.sin(idx) * 0.6;
+            scene.add(p.group);
+            if (i === 0) {
+                const el = document.createElement('div');
+                el.className = 'label-3d label-staff-tag';
+                el.textContent = `${isAI ? 'AI ' + room.code : 'NV ' + names[idx % names.length]} • ${room.code}`;
+                document.getElementById('labels-layer').appendChild(el);
+                label3DItems.push({ el, followObj: p.group, offsetY: 1.85, kind: 'staff' });
+            }
+            staff3DList.push({ group: p.group, leftArm: p.leftArm, rightArm: p.rightArm, basePos: pos, phase: idx * 0.65, roomId: room.id });
+        }
+    });
+    document.getElementById('hudStaffCount').textContent = staff3DList.length;
+
+    // Nhân viên đi dọc hành lang, mang hồ sơ giữa các phòng
+    [7.8, 0.5, -6.8].forEach((z, c) => [0, 1, 2].forEach(i => {
+        const p = createDetailedPerson3D({ outfitColor: [0x1e3a8a, 0x0f766e, 0x7c3aed][i], skinColor: skins[i], hairColor: 0x1c1917, accentColor: 0xf97316, female: (i + c) % 2 === 0 });
+        B(p.group, 0.28, 0.34, 0.05, 0xfbbf24, 0, 0.76, 0.31);
+        scene.add(p.group);
+        walkers.push({ p, z: z + (i % 2 ? 0.5 : -0.5), phase: i * 23 + c * 9, speed: 0.0012 + i * 0.0002 });
+    }));
+}
+
+// ---------- Nội thất ----------
+function chair(p, x, z, rot = 0, color = 0x334155) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    B(g, 0.42, 0.08, 0.42, color, 0, 0.44, 0);
+    B(g, 0.42, 0.48, 0.07, color, 0, 0.72, -0.19);
+    Cy(g, 0.035, 0.035, 0.36, 0x94a3b8, 0, 0.23, 0);
+    Cy(g, 0.2, 0.2, 0.04, 0x475569, 0, 0.08, 0);
+    p.add(g);
+}
+function desk(p, x, z, wood = 0xf3dfc1) {
+    B(p, 1.5, 0.08, 0.7, wood, x, 0.76, z);
+    [-0.68, 0.68].forEach(o => B(p, 0.06, 0.68, 0.6, 0x475569, x + o, 0.39, z));
+    B(p, 0.56, 0.36, 0.05, 0x0f172a, x, 1.09, z - 0.16);
+    B(p, 0.5, 0.3, 0.01, 0x38bdf8, x, 1.09, z - 0.128, { emissive: 0x075985 });
+    B(p, 0.08, 0.14, 0.05, 0x64748b, x, 0.87, z - 0.16);
+    B(p, 0.4, 0.02, 0.14, 0x94a3b8, x, 0.81, z + 0.12);
+    chair(p, x, z + 0.6, Math.PI);
+}
+function plant(p, x, z) {
+    Cy(p, 0.2, 0.15, 0.36, 0xffffff, x, 0.24, z);
+    S(p, 0.28, 0x15803d, x, 0.62, z);
+    S(p, 0.2, 0x22c55e, x + 0.1, 0.87, z);
+}
+function roundTable(p, x, z, r) {
+    Cy(p, r, r, 0.07, 0xf3dfc1, x, 0.76, z);
+    Cy(p, 0.08, 0.08, 0.68, 0x475569, x, 0.4, z);
+    for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + Math.PI / 4;
+        chair(p, x + Math.sin(a) * (r + 0.3), z + Math.cos(a) * (r + 0.3), a + Math.PI);
+    }
+}
+function sofa(p, x, z, color, w = 2.2) {
+    B(p, w, 0.3, 0.7, color, x, 0.33, z);
+    B(p, w, 0.52, 0.18, color, x, 0.66, z - 0.28);
+    [-1, 1].forEach(s => B(p, 0.18, 0.46, 0.72, color, x + s * w / 2, 0.42, z));
+}
+function tv(p, x, z, w, color) {
+    B(p, w, 0.9, 0.07, 0x0f172a, x, 1.3, z);
+    B(p, w - 0.12, 0.78, 0.02, 0x1e3a8a, x, 1.3, z + 0.045, { emissive: 0x1e3a8a });
+    [0.2, 0.36, 0.28, 0.5].forEach((h, i) => B(p, w * 0.11, h, 0.02, color, x - w * 0.27 + i * w * 0.18, 0.98 + h / 2, z + 0.065, { emissive: color }));
+    Cy(p, 0.04, 0.04, 0.85, 0x475569, x, 0.45, z);
+}
+function longTable(p, z, len) {
+    B(p, len, 0.09, 1.1, 0x8b5e3c, 0, 0.76, z);
+    [-1, 1].forEach(s => B(p, 0.12, 0.68, 0.8, 0x334155, s * len * 0.38, 0.4, z));
+    for (let x = -len / 2 + 0.5; x < len / 2; x += 0.95) { chair(p, x, z - 0.9); chair(p, x, z + 0.9, Math.PI); }
+}
+function signAt(p, title, sub, color, z, w = 2.7) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.375), new THREE.MeshBasicMaterial({ map: createCanvasBanner(title, sub, color, '#ffffff') }));
+    m.position.set(0, 1.2, z);
+    p.add(m);
+}
+function shell(g, w, d, color) {
+    B(g, w, 1.7, 0.1, 0xeef2f7, 0, 0.91, -d / 2);
+    B(g, w, 0.1, 0.14, color, 0, 1.8, -d / 2);
+    [-w / 2, w / 2].forEach(x => {
+        B(g, 0.04, 1.15, d, 0xbae6fd, x, 0.64, 0, GLASS);
+        B(g, 0.08, 0.06, d, 0x475569, x, 1.24, 0);
+        [-d / 2, 0, d / 2].forEach(z => B(g, 0.08, 1.22, 0.08, 0x475569, x, 0.66, z));
+    });
+    const seg = (w - 1.5) / 2;
+    [-1, 1].forEach(s => {
+        const x = s * (0.75 + seg / 2);
+        B(g, seg, 0.8, 0.04, 0xbae6fd, x, 0.46, d / 2, GLASS);
+        B(g, seg, 0.06, 0.07, 0x475569, x, 0.88, d / 2);
+        B(g, 0.09, 1.5, 0.09, color, s * 0.75, 0.8, d / 2);
+    });
+}
+
+const ROOM_FN = {
+    r01: ['SẢNH CHÍNH', 'Đón tiếp & check-in'], r02: ['TUYỂN DỤNG', 'Thu hút ứng viên'], r03: ['SÀNG LỌC CV', 'Chấm điểm hồ sơ'],
+    r04: ['PHỎNG VẤN', 'Xếp lịch & đánh giá'], r05: ['ĐÀO TẠO', 'Hội trường & chứng chỉ'], r06: ['CHIẾN LƯỢC', 'Họp & ra quyết định'],
+    r07: ['CHẤM CÔNG', 'Ca làm & nghỉ phép'], r08: ['PHÁP CHẾ', 'Hợp đồng & luật LĐ'], r09: ['LƯƠNG C&B', 'Tính lương & thưởng'],
+    r10: ['PHÚC LỢI', 'Bảo hiểm & chăm sóc'], r11: ['KPI / OKR', 'Mục tiêu & hiệu suất'], r12: ['NGHỀ NGHIỆP', 'Lộ trình thăng tiến'],
+    r13: ['VĂN HÓA', 'Gắn kết & vinh danh'], r14: ['SỨC KHỎE', 'Tư vấn tâm lý'], r15: ['AN NINH', 'Cấp quyền & máy chủ'],
+    r16: ['DỮ LIỆU', 'Phân tích nhân sự'], r17: ['CHRO', 'Điều hành & phê duyệt'], r18: ['SÁNG TẠO', 'Workshop & thư giãn']
+};
+const two = g => { desk(g, -1.6, -1.1); desk(g, 1.6, -1.1); };
+const racks = (g, x) => [0, 0.65].forEach(o => {
+    B(g, 0.55, 1.4, 0.6, 0x111827, x + o, 0.76, -1.6);
+    [0.5, 0.8, 1.1].forEach(y => B(g, 0.4, 0.05, 0.02, 0x22c55e, x + o, y, -1.29, { emissive: 0x16a34a }));
+});
+const FURNISH = {
+    r01: (g, c) => { B(g, 3.4, 0.95, 0.8, 0xffffff, -2, 0.54, -0.8); B(g, 3.44, 0.14, 0.84, c, -2, 0.84, -0.8); sofa(g, 3, -0.8, 0xf97316); plant(g, 4.9, 1.8); plant(g, -4.9, -2); },
+    r02: (g, c) => { two(g); B(g, 0.5, 1.4, 0.06, c, 0, 0.76, -1.3); plant(g, 2.7, 1.8); },
+    r03: g => { two(g); [-2.1, 1.1].forEach(x => B(g, 0.24, 0.14, 0.32, 0xffffff, x, 0.87, -1)); },
+    r04: g => { roundTable(g, 0, -0.8, 0.75); plant(g, -2.5, -1.9); },
+    r05: (g, c) => { tv(g, -3.4, -2.1, 2, c); tv(g, 3.4, -2.1, 2, c); [-0.9, 0.2].forEach(z => { for (let x = -3; x <= 3; x += 1.2) chair(g, x, z, Math.PI, c); }); },
+    r06: (g, c) => { longTable(g, -0.7, 5); tv(g, -3.6, -2.2, 1.8, c); tv(g, 3.6, -2.2, 1.8, c); },
+    r07: (g, c) => { Cy(g, 0.42, 0.42, 0.06, 0xffffff, -2.2, 1.3, -2.4).rotation.x = Math.PI / 2; B(g, 0.04, 0.28, 0.02, 0x111827, -2.2, 1.42, -2.35); [-2.2, -1.4, -0.6].forEach(x => { B(g, 0.18, 0.8, 0.6, 0x475569, x, 0.46, -0.3); B(g, 0.5, 0.05, 0.05, c, x + 0.3, 0.72, -0.3); }); desk(g, 1.6, -1.1); },
+    r08: g => { [-2.3, 2.3].forEach(x => { B(g, 1.2, 1.5, 0.3, 0x92400e, x, 0.8, -2.3); [0.5, 0.95, 1.4].forEach(y => [-0.4, -0.2, 0, 0.2, 0.4].forEach((o, i) => B(g, 0.13, 0.3, 0.05, [0xdc2626, 0x2563eb, 0xfbbf24, 0x16a34a, 0xf8fafc][i], x + o, y, -2.12))); }); desk(g, 0, -0.8); },
+    r09: g => { two(g); B(g, 0.7, 0.85, 0.6, 0x475569, 0, 0.49, -1.9); Cy(g, 0.14, 0.14, 0.05, 0xfbbf24, 0, 0.55, -1.57).rotation.x = Math.PI / 2; },
+    r10: (g, c) => { sofa(g, -1.5, -1.4, c); desk(g, 1.6, -1.1); B(g, 0.6, 0.2, 0.08, 0xef4444, 2.4, 1.4, -2.5); B(g, 0.2, 0.6, 0.08, 0xef4444, 2.4, 1.4, -2.5); },
+    r11: (g, c) => { [0.4, 0.65, 0.95, 1.25].forEach((h, i) => B(g, 0.3, h, 0.3, c, -2.4 + i * 0.4, h / 2 + 0.06, -1.6)); desk(g, 1.4, -1.1); },
+    r12: (g, c) => { [1, 2, 3, 4].forEach(i => B(g, 0.45, i * 0.25, 0.7, c, -2.8 + i * 0.45, i * 0.125 + 0.06, -1.4)); S(g, 0.16, 0xfbbf24, -1, 1.25, -1.4); desk(g, 1.4, -1.1); },
+    r13: g => { B(g, 2.2, 0.08, 0.4, 0x92400e, 1.6, 0.75, -2); [1, 1.6, 2.2].forEach(x => { Cy(g, 0.14, 0.05, 0.3, 0xfbbf24, x, 0.97, -2, { metalness: 0.6 }); }); sofa(g, -1.4, -1.2, 0xe11d48); },
+    r14: g => { Cy(g, 1.5, 1.5, 0.02, 0xfbcfe8, 0, 0.08, -0.6); [[-1, 0xec4899], [1, 0x14b8a6]].forEach(([x, c]) => S(g, 0.55, c, x, 0.36, -0.8).scale.y = 0.6); plant(g, -2.5, -1.9); plant(g, 2.5, -1.9); },
+    r15: g => { racks(g, -2.5); desk(g, 1.4, -1.1); },
+    r16: (g, c) => { racks(g, 1.8); tv(g, -2, -2, 1.5, c); desk(g, -0.2, -0.8); },
+    r17: g => { B(g, 2.4, 0.1, 0.9, 0x5b3a1e, 0, 0.78, -1); B(g, 2.2, 0.66, 0.12, 0x5b3a1e, 0, 0.4, -0.65); chair(g, 0, -1.8, 0, 0x111827); sofa(g, -2.1, 0, 0x7c2d12, 1.3); plant(g, 2.6, -1.9); },
+    r18: g => { B(g, 1.6, 0.25, 0.9, 0x166534, 1.3, 0.75, -0.9); [-0.4, 0, 0.4].forEach(o => B(g, 0.04, 0.04, 1.4, 0xcbd5e1, 1.3 + o, 0.92, -0.9)); [[-2.3, 0xf97316], [-1.2, 0x8b5cf6], [-1.8, 0x0ea5e9]].forEach(([x, c], i) => S(g, 0.45, c, x, 0.32, -1.6 + i * 0.6).scale.y = 0.65); }
+};
+
+function buildRoom3D(room) {
+    const [w, d] = room.size;
+    const group = new THREE.Group();
+    group.position.set(room.pos[0], 0, room.pos[2]);
+    const baseColor = new THREE.Color(0xffffff).lerp(new THREE.Color(room.color), 0.13).getHex();
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, d), new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.7 }));
+    pad.position.y = 0.035;
+    pad.receiveShadow = true;
+    pad.userData = { roomId: room.id };
+    clickableRoomMeshes.push(pad);
+    group.add(pad);
+    shell(group, w, d, room.color);
+    signAt(group, `${room.code} • ${ROOM_FN[room.id][0]}`, ROOM_FN[room.id][1], room.color, -d / 2 + 0.07);
+    FURNISH[room.id](group, room.color);
+    const mechRing = put(group, new THREE.TorusGeometry(0.34, 0.04, 10, 28), room.color, 0, 2.35, -d / 2, { emissive: room.color, emissiveIntensity: 0.3 });
+    mechRing.rotation.x = Math.PI / 2;
+    scene.add(group);
+    room3DMap[room.id] = { group, pad, mechRing, baseColor };
+
+    const tag = document.createElement('div');
+    tag.className = `label-3d label-room-tag ${room.wide ? 'label-room-wide' : ''}`;
+    tag.innerHTML = `<span style="color:${room.color}">●</span> ${room.code} ${room.name}`;
+    document.getElementById('labels-layer').appendChild(tag);
+    label3DItems.push({ el: tag, pos: new THREE.Vector3(room.pos[0], 0.1, room.pos[2] + d * 0.52), kind: 'room' });
+}
+
+// ---------- Phòng họp, tổ họp, lễ tân, bãi xe ----------
+function car(p, x, z, color) {
+    const paint = { metalness: 0.45, roughness: 0.25 };
+    B(p, 1.2, 0.38, 2.3, color, x, 0.44, z, paint);
+    B(p, 1.06, 0.34, 1.2, 0x93c5fd, x, 0.8, z - 0.1, { metalness: 0.6, roughness: 0.1 });
+    B(p, 1.08, 0.07, 0.9, color, x, 1, z - 0.1, paint);
+    [-0.62, 0.62].forEach(ox => [-0.75, 0.75].forEach(oz => Cy(p, 0.23, 0.23, 0.15, 0x111827, x + ox, 0.28, z + oz).rotation.z = Math.PI / 2));
+    [-0.38, 0.38].forEach(ox => {
+        B(p, 0.24, 0.1, 0.03, 0xfef9c3, x + ox, 0.48, z + 1.16, { emissive: 0xfacc15 });
+        B(p, 0.24, 0.1, 0.03, 0xef4444, x + ox, 0.48, z - 1.16, { emissive: 0x991b1b });
+    });
+}
+function buildCampusFacilities3D() {
+    const add = (name, x, w, d, color, build) => {
+        const g = new THREE.Group();
+        g.position.set(x, 0, 18);
+        B(g, w, 0.08, d, name === 'BÃI XE' ? 0x334155 : 0xf8fafc, 0, 0.04, 0);
+        build(g);
+        scene.add(g);
+        const el = document.createElement('div');
+        el.className = 'label-3d label-room-tag label-room-wide';
+        el.textContent = name;
+        document.getElementById('labels-layer').appendChild(el);
+        label3DItems.push({ el, pos: new THREE.Vector3(x, 0.1, 18 + d * 0.55), kind: 'facility' });
+    };
+    add('PHÒNG HỌP', -14.8, 6.4, 4.6, '#2563eb', g => {
+        shell(g, 6.4, 4.6, '#2563eb');
+        signAt(g, 'PHÒNG HỌP', '12 chỗ • trình chiếu', '#1e3a8a', -2.22);
+        longTable(g, 0.1, 4);
+        [-1.2, 0, 1.2].forEach(x => B(g, 0.36, 0.03, 0.26, 0x1f2937, x, 0.83, 0.1));
+        plant(g, 2.7, -1.8);
+    });
+    add('TỔ HỌP', -5.2, 5, 4.6, '#0d9488', g => {
+        shell(g, 5, 4.6, '#0d9488');
+        signAt(g, 'TỔ HỌP', 'Nhóm nhỏ • brainstorm', '#0f766e', -2.22, 2.4);
+        roundTable(g, 0, 0, 0.85);
+        B(g, 0.08, 1, 1.6, 0xffffff, -2.3, 1, 0);
+        [0xfde047, 0xf9a8d4, 0x86efac].forEach((c, i) => B(g, 0.02, 0.25, 0.25, c, -2.24, 1.15, -0.45 + i * 0.45));
+        plant(g, 1.9, -1.7);
+    });
+    add('QUẦY LỄ TÂN', 4, 6, 4.6, '#f97316', g => {
+        B(g, 4, 2, 0.15, 0x0f172a, 0, 1.06, -2);
+        signAt(g, 'ĐỨC VĂN', 'Xin chào quý khách', '#0f172a', -1.9, 3);
+        for (let i = -4; i <= 4; i++) {
+            const a = i * 0.16;
+            const x = Math.sin(a) * 2.6, z = Math.cos(a) * 2.6 - 2.5;
+            B(g, 0.43, 0.9, 0.4, 0xffffff, x, 0.52, z).rotation.y = a;
+            B(g, 0.45, 0.08, 0.52, 0x8b5e3c, x, 1, z).rotation.y = a;
+            B(g, 0.43, 0.08, 0.42, 0xf97316, x, 0.62, z, { emissive: 0xc2410c }).rotation.y = a;
+        }
+        [-0.8, 0.8].forEach((x, i) => {
+            const p = createDetailedPerson3D({ outfitColor: 0x9f1239, skinColor: 0xf1c7a3, hairColor: 0x1c1917, accentColor: 0xfbbf24, female: true });
+            p.group.position.set(x, 0, -0.75);
+            g.add(p.group);
+        });
+        sofa(g, -2.1, 1.4, 0x0d9488, 1.2);
+        plant(g, 2.6, 1.6);
+        plant(g, 2.6, -1.6);
+    });
+    if (CO_BAI_XE) add('BÃI XE', 15, 9.5, 5.4, '#475569', g => {
+        [-4.4, -2.2, 0, 2.2, 4.4].forEach(x => B(g, 0.07, 0.01, 3.2, 0xffffff, x, 0.09, -0.5));
+        [0x2563eb, 0xf8fafc, 0xdc2626, 0x111827].forEach((c, i) => car(g, -3.3 + i * 2.2, -0.6, c));
+        B(g, 0.25, 0.9, 0.25, 0xfbbf24, -4.4, 0.5, 2.3);
+        B(g, 2.6, 0.1, 0.1, 0xef4444, -3.1, 0.85, 2.3);
+        [-4.4, -2.2, 0, 2.2, 4.4].forEach(x => plant(g, x, -2.4));
+    });
+}
+
+// ---------- Tương tác liên phòng ----------
+function drawInterRoomNetworkLines() {
+    const seen = new Set();
+    ROOMS_18_DATA.forEach(r => r.interactsWith.forEach(id => {
+        const key = [r.id, id].sort().join();
+        const t = ROOMS_18_DATA.find(x => x.id === id);
+        if (!t || seen.has(key)) return;
+        seen.add(key);
+        const curve = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(r.pos[0], 2.0, r.pos[2]),
+            new THREE.Vector3((r.pos[0] + t.pos[0]) / 2, 4.4, (r.pos[2] + t.pos[2]) / 2),
+            new THREE.Vector3(t.pos[0], 2.0, t.pos[2]));
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(24)),
+            new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.3 }));
+        line.userData = { fromId: r.id, toId: id };
+        interactionLinesGroup.add(line);
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial());
+        scene.add(dot);
+        flowDots.push({ dot, curve, line, offset: Math.random() });
+    }));
+}
+
+const animateBase = animate3D;
+animate3D = function () {
+    const now = performance.now();
+    walkers.forEach(w => {
+        const u = (now * w.speed + w.phase) % 66, forward = u < 33;
+        w.p.group.position.set(-15.5 + (forward ? u : 66 - u), 0, w.z);
+        w.p.group.rotation.y = forward ? Math.PI / 2 : -Math.PI / 2;
+        const swing = Math.sin(now * 0.008 + w.phase) * 0.5;
+        w.p.legs[0].rotation.x = w.p.rightArm.rotation.x = swing;
+        w.p.legs[1].rotation.x = w.p.leftArm.rotation.x = -swing;
+    });
+    flowDots.forEach(f => {
+        f.dot.position.copy(f.curve.getPoint((now * 0.00022 + f.offset) % 1));
+        f.dot.material.color.copy(f.line.material.color);
+        f.dot.visible = f.line.material.opacity > 0.5; // chỉ chạy trên luồng của phòng đang chọn
+    });
+    animateBase();
+};
+</script>
+<style>
+#chat{position:fixed;left:240px;bottom:10px;width:370px;height:260px;display:flex;flex-direction:column;padding:8px;gap:6px;font-size:12.5px}
+body.clean #chat{display:none}
+#msgs{flex:1;overflow:auto}
+#msgs div{background:#eef2f7;border-radius:8px;padding:4px 8px;margin:3px 0;white-space:pre-line}
+#msgs .me{background:#2563eb;color:#fff;margin-left:40px}
+#cmd{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:7px;font:inherit}
+#bubble{position:fixed;z-index:15;transform:translate(-50%,-100%);width:220px;background:#fff;border:2px solid #f97316;border-radius:12px;padding:6px 10px;font-size:12px;font-weight:600;pointer-events:none}
+@media(max-width:760px){#chat{left:10px;right:10px;width:auto;height:38%}#info{display:none}}
+</style>
+<section id="chat" class="panel">
+<div><button onclick="run('họp toàn công ty')">📣 Họp toàn công ty</button> <button onclick="run('họp P02 P04 P09 về tuyển dụng')">Họp tuyển dụng</button> <button onclick="run('kết thúc họp')">Kết thúc</button> <button onclick="run(roaming?'dừng đi lại':'đi lại')">Đi lại bật/tắt</button></div>
+<div id="msgs"></div>
+<div style="display:flex;gap:6px"><input id="cmd" placeholder="VD: họp về lương tháng 13"><button onclick="send()">Chạy</button></div>
+</section>
+<div id="bubble" hidden></div>
+<script>
+ROOMS_18_DATA.forEach(r => { r.pos[0] *= 1.2; r.pos[2] *= 1.25; });
+let meet = null, roaming = true, wallScreen, lastT = performance.now(), spawnIn = 0;
+const REPORT = ['Lượng khách hôm nay ổn định.', 'Đang tuyển 5 vị trí mới.', 'Đã lọc xong hồ sơ tuần này.', 'Tuần này có 8 lịch phỏng vấn.', 'Lớp hội nhập mở thứ Năm.', 'Đề xuất chốt kế hoạch quý.', 'Cần bù ca cho hai nhóm.', 'Hợp đồng đã rà soát xong.', 'Bảng lương đang đối soát.', 'Gói bảo hiểm mới sẵn sàng.', 'Tiến độ OKR đạt yêu cầu.', 'Đang lập lộ trình cho nhân sự mới.', 'Chuẩn bị tiệc tất niên.', 'Nhắc mọi người nghỉ ngơi hợp lý.', 'Đã cấp quyền cho người mới.', 'Báo cáo nhân sự đã cập nhật.', 'Tôi sẽ duyệt ngân sách sau họp.', 'Đề xuất một buổi workshop.'];
+const legs = (p, a, b = a) => p.group.userData.legs.forEach((l, i) => l.rotation.x = i ? b : a);
+const makePerson = createDetailedPerson3D;
+createDetailedPerson3D = o => { const p = makePerson(o); p.group.userData.legs = p.legs; return p; };
+const staffBase = populateDetailed3DStaff;
+populateDetailed3DStaff = () => {
+  staffBase();
+  walkers.forEach(w => scene.remove(w.p.group)); walkers.length = 0;
+  staff3DList.forEach(p => { p.home = [p.basePos.x, p.basePos.z]; p.trail = [p.home]; });
+};
+function ground() {
+  B(scene, 68, .5, 51, 0x1e3a8a, 9.5, -.55, 4);
+  B(scene, 67, .5, 50, 0xe8eef7, 9.5, -.25, 4);
+  [-8.5, .5, 9.75, 18.75].forEach(z => B(scene, 47, .02, 1.8, 0xbfdbfe, 1.5, .01, z));
+  [-22, 25].forEach(x => B(scene, 1.8, .02, 29, 0xbfdbfe, x, .012, 5));
+  B(scene, 67, 2.2, .3, 0xdbe4f0, 9.5, 1.1, -21);
+  for (let x = -22; x <= 40; x += 5) { plant(scene, x, 28); plant(scene, x, -19.5); }
+}
+function seat(k) {
+  if (k < 2) return k ? [34, 8.2, Math.PI] : [34, -7, 0];
+  const j = k - 2, z = .6 + (Math.floor(j / 2) - 4.5) * 1.35;
+  return j % 2 ? [36.1, z, -Math.PI / 2] : [31.9, z, Math.PI / 2];
+}
+function setScreen(a, b) {
+  if (wallScreen.material.map) wallScreen.material.map.dispose();
+  wallScreen.material.map = createCanvasBanner(a, b, '#0f172a', '#ffffff');
+  wallScreen.material.needsUpdate = true;
+}
+function buildHall() {
+  const g = new THREE.Group();
+  g.position.set(34, 0, .6); g.rotation.y = -Math.PI / 2;
+  B(g, 20, .08, 14, 0xfff7ed, 0, .04, 0);
+  shell(g, 20, 14, '#f97316');
+  scene.add(g);
+  B(scene, 2.8, .1, 13.6, 0x8b5e3c, 34, .78, .6);
+  [-4, 4].forEach(o => B(scene, 1.6, .7, .2, 0x334155, 34, .4, .6 + o));
+  for (let k = 0; k < 22; k++) {
+    const [x, z, a] = seat(k);
+    chair(scene, x, z, a);
+    B(scene, .36, .04, .36, 0x1f2937, x + Math.sin(a) * .85, .85, z + Math.cos(a) * .85);
+  }
+  wallScreen = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.62), new THREE.MeshBasicMaterial());
+  wallScreen.position.set(34, 2.1, -8.9); scene.add(wallScreen);
+  setScreen('PHÒNG HỌP LỚN', 'Sẵn sàng');
+  const el = document.createElement('div');
+  el.className = 'label-3d label-room-tag label-room-wide'; el.textContent = 'PHÒNG HỌP LỚN • 22 CHỖ';
+  $('labels-layer').appendChild(el);
+  label3DItems.push({ el, pos: new THREE.Vector3(34, .1, 11.5), kind: 'facility' });
+}
+const campusBase = buildCampusFacilities3D;
+buildCampusFacilities3D = () => {
+  const n = scene.children.length, m = label3DItems.length;
+  campusBase();
+  scene.children.slice(n).forEach(g => g.position.z += 6);
+  label3DItems.slice(m).forEach(i => i.pos.z += 6);
+  buildHall();
+};
+// Đi theo cửa phòng và hành lang; quay về bằng đúng đường đã đi
+function go(p, pts, speed, done) {
+  p.path = [...p.trail].reverse().concat(pts);
+  Object.assign(p, { speed, done, busy: true, stay: 0, wait: 0 });
+  legs(p, 0);
+}
+const goHome = (p, speed = 2.6) => go(p, [], speed, () => p.busy = false);
+const cz = r => r.pos[2] + 4.5;
+const exitOf = r => [[r.pos[0], r.pos[2] + r.size[1] * .36], [r.pos[0], cz(r)]];
+function visit(p, b) {
+  const a = byId(p.roomId), out = exitOf(a);
+  if (a.pos[2] !== b.pos[2]) {
+    const cost = s => Math.abs(a.pos[0] - s) + Math.abs(b.pos[0] - s), s = cost(-22) < cost(25) ? -22 : 25;
+    out.push([s, cz(a)], [s, cz(b)]);
+  }
+  const spot = [b.pos[0] + (Math.random() - .5) * 2.4, b.pos[2] + b.size[1] * .1];
+  go(p, [...out, ...exitOf(b).reverse(), spot], 2.6, () => p.stay = 3 + Math.random() * 4);
+}
+function startMeeting(ids, topic) {
+  if (meet) return say('Đang họp. Gõ "kết thúc họp" trước.');
+  const list = ids.length ? staff3DList.filter(p => ids.includes(p.roomId)) : ROOMS_18_DATA.map(r => staff3DList.find(p => p.roomId === r.id));
+  list.sort((a, b) => (b.roomId === 'r17') - (a.roomId === 'r17'));
+  meet = { list: list.slice(0, 22), topic, i: -1, timer: 1, here: 0 };
+  meet.list.forEach((p, k) => {
+    const a = byId(p.roomId), [x, z, rot] = seat(k);
+    const inside = x > 35 ? [[29, 9.6], [37.5, 9.6], [37.5, z], [x, z]] : [[30.6, z], [x, z]];
+    go(p, [...exitOf(a), [25, cz(a)], [25, .6], [27.8, .6], ...inside], 6, () => { legs(p, -Math.PI / 2); p.group.rotation.y = rot; meet.here++; });
+    p.wait = k * .25;
+  });
+  view('all'); setScreen('CUỘC HỌP', topic);
+  say(`Mời ${meet.list.length} người sang Phòng họp lớn.`);
+}
+function speak() {
+  const n = meet.list.length, i = ++meet.i;
+  meet.list.forEach(p => legs(p, -Math.PI / 2));
+  if (i > n) return endMeeting();
+  const p = meet.list[i % n], r = byId(p.roomId);
+  const text = i === 0 ? `Khai mạc họp: ${meet.topic}. Mời các phòng báo cáo.` : i === n ? 'Thống nhất. Các phòng gửi kế hoạch trước thứ Sáu.' : REPORT[+p.roomId.slice(1) - 1];
+  if (i > 0 && i < n) legs(p, 0); // người phát biểu đứng lên
+  meet.speaker = p; meet.timer = 3;
+  $('bubble').textContent = `${r.code}: ${text}`; $('bubble').hidden = false;
+  say(`🗣 ${r.code} ${r.name}: ${text}`);
+  setScreen(meet.topic.toUpperCase(), `${r.code} đang phát biểu`);
+  if (i === n) say(`📝 Biên bản: ${meet.topic}\n• Dự họp: ${n} người\n• Mỗi phòng gửi kế hoạch trước thứ Sáu\n• Người chủ trì theo dõi tiến độ`);
+}
+function endMeeting() {
+  if (!meet) return say('Hiện không có cuộc họp.');
+  meet.list.forEach(p => goHome(p, 5));
+  meet = null; $('bubble').hidden = true; setScreen('PHÒNG HỌP LỚN', 'Sẵn sàng');
+  say('Họp xong, mọi người về phòng làm việc.');
+}
+function tick() {
+  const now = performance.now(), dt = Math.min(.05, (now - lastT) / 1000);
+  lastT = now;
+  let moving = 0;
+  staff3DList.forEach(p => {
+    if (p.stay > 0 && (p.stay -= dt) <= 0) goHome(p);
+    if (!p.path) return;
+    moving++;
+    if (p.wait > 0) { p.wait -= dt; return; }
+    const g = p.group, [x, z] = p.path[0], dx = x - g.position.x, dz = z - g.position.z, d = Math.hypot(dx, dz), step = p.speed * dt;
+    if (d > step) {
+      g.position.x += dx / d * step; g.position.z += dz / d * step; g.rotation.y = Math.atan2(dx, dz);
+      const s = Math.sin(now * .004 * p.speed + p.phase) * .55; legs(p, s, -s);
+      return;
+    }
+    g.position.x = x; g.position.z = z;
+    const pt = p.path.shift();
+    if (pt === p.home) p.trail = [pt]; else p.trail.push(pt);
+    if (!p.path.length) { p.path = null; legs(p, 0); p.done(); }
+  });
+  spawnIn -= dt;
+  if (roaming && spawnIn <= 0 && moving < 14) {
+    spawnIn = .6;
+    const free = staff3DList.filter(p => !p.busy), p = free[Math.random() * free.length | 0];
+    if (p) { const l = byId(p.roomId).interactsWith; visit(p, byId(l[Math.random() * l.length | 0])); }
+  }
+  if (meet && meet.here === meet.list.length && (meet.timer -= dt) <= 0) { if (meet.i < 0) view('meet'); speak(); }
+  if (meet && meet.speaker) {
+    const v = meet.speaker.group.position.clone(); v.y = 2.1; v.project(camera);
+    $('bubble').style.left = (v.x + 1) * innerWidth / 2 + 'px';
+    $('bubble').style.top = (1 - v.y) * innerHeight / 2 + 'px';
+  }
+}
+function say(text, cls) {
+  const d = document.createElement('div'), box2 = $('msgs');
+  d.textContent = text; d.className = cls || ''; box2.append(d);
+  if (box2.children.length > 60) box2.firstChild.remove();
+  box2.scrollTop = 1e9;
+}
+function send() { const v = $('cmd').value.trim(); $('cmd').value = ''; if (v) run(v); }
+$('cmd').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) send(); };
+function run(text) {
+  if (!scene) return;
+  say(text, 'me');
+  const q = text.normalize('NFC').toLowerCase();
+  const ids = [...q.matchAll(/(?:^|\s)p\s?(\d{1,2})(?!\d)/g)].map(m => +m[1]).filter(n => n > 0 && n < 19).map(rid);
+  const key = Object.entries({ 'lương': 9, 'tuyển': 2, 'phỏng vấn': 4, 'đào tạo': 5, 'chấm công': 7, 'nghỉ phép': 7, 'bảo hiểm': 10, 'kpi': 11, 'an ninh': 15 }).find(([k]) => q.includes(k));
+  const free = p => !(meet && meet.list.includes(p));
+  if (/kết thúc|giải tán/.test(q)) endMeeting();
+  else if (q.includes('họp')) startMeeting(ids, text.normalize('NFC').split(/ về /i)[1] || 'Kế hoạch tuần');
+  else if (/dừng|đứng yên/.test(q)) { roaming = false; staff3DList.filter(p => p.busy && free(p)).forEach(p => goHome(p)); say('Mọi người về chỗ làm việc.'); }
+  else if (q.includes('đi lại')) { roaming = true; say('Nhân viên đi lại giữa các phòng.'); }
+  else if (ids.length > 1 && /gọi|cử|sang|qua/.test(q)) { staff3DList.filter(p => p.roomId === ids[0] && free(p)).forEach(p => visit(p, byId(ids[1]))); say('Đang cử người sang phòng bạn chọn.'); }
+  else if (q.includes('quy trình')) runFlow();
+  else if (ids.length || key) { const r = byId(ids[0] || rid(key[1])); selectRoom(r.id); say(`${r.code} ${r.name}: ${r.mechanism}`); }
+  else say('Lệnh có sẵn:\n• họp | họp P02 P09 về lương\n• kết thúc họp\n• gọi P09 sang P02\n• đi lại | dừng\n• xem P05 | quy trình');
+}
+const frameBase = animate3D;
+animate3D = function () { if (scene) tick(); frameBase(); };
+say('Chào bạn! Gõ "họp toàn công ty" để xem mọi người sang họp.');
+</script>
+</body>
+</html>
